@@ -65,7 +65,7 @@ router.get('/overview', async (req, res) => {
   )
   const [comparison] = await pool.execute(
     `SELECT ROUND(AVG(m.internal_marks * 2), 1) AS internal,
-            ROUND(AVG(m.external_marks), 1) AS external
+            ROUND(AVG(m.external_marks), 1) AS \`external\`
        FROM marks m`,
   )
   res.json({ summary, departments, subjects, semesters, topStudents, grades, comparison: comparison[0] })

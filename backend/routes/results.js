@@ -9,29 +9,37 @@ router.use(authenticate)
 
 router.get('/mine', authorize('student'), async (req, res) => {
   const [rows] = await pool.execute(
-    `SELECT subject_code AS subjectCode, subject_name AS subject, credits, semester_number AS semester,
-            academic_year AS academicYear, internal_marks AS internal, external_marks AS external,
+    `SELECT semester_id AS semesterId, subject_code AS subjectCode, subject_name AS subject, credits, semester_number AS semester,
+            academic_year AS academicYear, internal_marks AS internal, external_marks AS \`external\`,
             letter_grade AS grade, grade_point AS gradePoint, result_status AS status
        FROM Student_Result_View WHERE student_id = ? ORDER BY semester_start_date, subject_code`,
     [req.user.profileId],
   )
   const [summary] = await pool.execute(
     `WITH per_semester AS (
-       SELECT semester_id, semester_number AS semester, semester_start_date,
+       SELECT semester_id AS semesterId, semester_number AS semester, semester_start_date,
               academic_year AS academicYear,
               SUM(grade_point * credits) AS weighted_points, SUM(credits) AS total_credits
          FROM Student_Result_View
         WHERE student_id = ? AND result_status IS NOT NULL
         GROUP BY semester_id, semester_number, semester_start_date, academic_year
      )
-     SELECT semester, academicYear,
+     SELECT semesterId, semester, academicYear,
             ROUND(weighted_points / NULLIF(total_credits, 0), 2) AS sgpa,
             ROUND(SUM(weighted_points) OVER (ORDER BY semester_start_date ROWS UNBOUNDED PRECEDING)
                   / NULLIF(SUM(total_credits) OVER (ORDER BY semester_start_date ROWS UNBOUNDED PRECEDING), 0), 2) AS cgpa
        FROM per_semester ORDER BY semester_start_date`,
     [req.user.profileId],
   )
-  res.json({ results: rows, semesters: summary })
+  const [activeSemesters] = await pool.execute(
+    `SELECT sem.semester_id AS semesterId, sem.semester_number AS semester, ay.year_name AS academicYear
+       FROM semesters sem JOIN academic_years ay ON ay.academic_year_id = sem.academic_year_id
+      WHERE sem.is_active = 1 AND ay.is_current = 1
+        AND CURRENT_DATE BETWEEN sem.start_date AND sem.end_date
+      ORDER BY sem.start_date`,
+  )
+  const currentSemester = activeSemesters.length === 1 ? activeSemesters[0] : null
+  res.json({ results: rows, semesters: summary, currentSemester })
 })
 
 router.get('/students', authorize('admin', 'faculty'), async (req, res) => {
@@ -46,7 +54,7 @@ router.get('/students', authorize('admin', 'faculty'), async (req, res) => {
             v.subject_name AS subject, v.credits, v.semester_id AS semesterId,
             v.semester_number AS semester, v.semester_start_date AS semesterStartDate,
             v.academic_year AS academicYear,
-            v.internal_marks AS internal, v.external_marks AS external,
+            v.internal_marks AS internal, v.external_marks AS \`external\`,
             v.letter_grade AS grade, v.result_status AS status
        FROM Student_Result_View v
       WHERE v.is_student_active = 1 ${facultyFilter}

@@ -277,18 +277,19 @@ function StudentDashboard() {
   useEffect(() => { api.get('/results/mine').then(({ data: value }) => setData(value)).catch((reason) => setError(errorMessage(reason))) }, [])
   if (error) return <><PageHeading eyebrow="STUDENT PORTAL" title="My academic journey" /><Notice kind="error">{error}</Notice></>
   if (!data) return <Loading />
-  const current = data.semesters[data.semesters.length - 1]
-  const latestResults = data.results.filter((row) => row.semester === current?.semester && row.academicYear === current?.academicYear)
+  const current = data.currentSemester
+  const currentSummary = data.semesters.find((item) => item.semesterId === current?.semesterId)
+  const latestResults = current ? data.results.filter((row) => row.semesterId === current.semesterId) : []
   const average = latestResults.length ? latestResults.reduce((sum, row) => sum + percentOf(row), 0) / latestResults.length : 0
   return <>
     <PageHeading eyebrow="STUDENT PORTAL" title="Your academic journey" description="A clear view of your results, progress, and what you’ve achieved so far." action={<span className="live-pill"><i /> Personal results</span>} />
     <div className="metric-grid metric-grid-three">
-      <MetricCard label="Current SGPA" value={current?.sgpa ?? '—'} note={current ? `Semester ${current.semester}` : 'No results published yet'} icon="◈" />
-      <MetricCard label="Cumulative CGPA" value={current?.cgpa ?? '—'} note="Credit-weighted to date" icon="↗" tone="mint" />
+      <MetricCard label="Current SGPA" value={currentSummary?.sgpa ?? '—'} note={current ? `Semester ${current.semester}` : 'Current semester unavailable'} icon="◈" />
+      <MetricCard label="Cumulative CGPA" value={currentSummary?.cgpa ?? '—'} note="Credit-weighted to date" icon="↗" tone="mint" />
       <MetricCard label="Current average" value={latestResults.length ? `${average.toFixed(1)}%` : '—'} note={`${latestResults.length} subjects this semester`} icon="◉" tone="violet" />
     </div>
     <Panel title="Your performance trend" subtitle="Semester SGPA and cumulative CGPA"><div className="chart-box chart-medium"><DataChart type="line" data={{ labels: data.semesters.map((item) => `Sem ${item.semester} · ${item.academicYear}`), datasets: [{ label: 'SGPA', data: data.semesters.map((item) => item.sgpa), borderColor: '#486bff', backgroundColor: '#486bff1c', fill: true, tension: 0.35 }, { label: 'CGPA', data: data.semesters.map((item) => item.cgpa), borderColor: '#36b8a1', backgroundColor: '#36b8a11c', fill: true, tension: 0.35 }] }} options={chartOptions} /></div></Panel>
-    <Panel title="Latest semester results" subtitle={current ? `Semester ${current.semester} · ${current.academicYear}` : 'Results are published by your faculty'}>
+    <Panel title="Current semester results" subtitle={current ? `Semester ${current.semester} · ${current.academicYear}` : 'Current semester information is unavailable'}>
       {latestResults.length ? <ResultsTable rows={latestResults} editable={false} /> : <EmptyState text="Your results will appear here once they are published." />}
     </Panel>
   </>
@@ -341,7 +342,13 @@ function ResultsManagement({ reportOnly }) {
     const { data } = await api.get('/results/students')
     setRows(data)
   }
-  useEffect(() => { refresh().catch((reason) => setError(errorMessage(reason))) }, [])
+  useEffect(() => {
+    let cancelled = false
+    api.get('/results/students')
+      .then(({ data }) => { if (!cancelled) setRows(data) })
+      .catch((reason) => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [])
   async function save(enrollmentId, marks) {
     try {
       setError(''); setNotice('')
@@ -380,7 +387,17 @@ function StudentManagement() {
     setStudents(studentResult.data)
     setDepartments(departmentResult.data)
   }
-  useEffect(() => { refresh().catch((reason) => setError(errorMessage(reason))) }, [])
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.get('/students'), api.get('/academic/departments')])
+      .then(([studentResult, departmentResult]) => {
+        if (cancelled) return
+        setStudents(studentResult.data)
+        setDepartments(departmentResult.data)
+      })
+      .catch((reason) => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [])
   function edit(row) {
     setSelected(row.id)
     setForm({ fullName: row.name, admissionNo: row.admissionNo, departmentId: String(row.departmentId), password: '' })
@@ -436,7 +453,17 @@ function FacultyManagement() {
     const [f, d] = await Promise.all([api.get('/academic/faculty'), api.get('/academic/departments')])
     setFaculty(f.data); setDepartments(d.data)
   }
-  useEffect(() => { refresh().catch((reason) => setError(errorMessage(reason))) }, [])
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.get('/academic/faculty'), api.get('/academic/departments')])
+      .then(([facultyResult, departmentResult]) => {
+        if (cancelled) return
+        setFaculty(facultyResult.data)
+        setDepartments(departmentResult.data)
+      })
+      .catch((reason) => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [])
   async function submit(event) {
     event.preventDefault(); setError(''); setNotice('')
     try {
@@ -480,7 +507,20 @@ function CatalogManagement() {
     const [d, s, f, sem, st] = await Promise.all([api.get('/academic/departments'), api.get('/academic/subjects'), api.get('/academic/faculty'), api.get('/academic/semesters'), api.get('/students')])
     setDepartments(d.data); setSubjects(s.data); setFaculty(f.data); setSemesters(sem.data); setStudents(st.data)
   }
-  useEffect(() => { refresh().catch((reason) => setError(errorMessage(reason))) }, [])
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.get('/academic/departments'), api.get('/academic/subjects'), api.get('/academic/faculty'), api.get('/academic/semesters'), api.get('/students')])
+      .then(([departmentsResult, subjectsResult, facultyResult, semestersResult, studentsResult]) => {
+        if (cancelled) return
+        setDepartments(departmentsResult.data)
+        setSubjects(subjectsResult.data)
+        setFaculty(facultyResult.data)
+        setSemesters(semestersResult.data)
+        setStudents(studentsResult.data)
+      })
+      .catch((reason) => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [])
   async function create(path, body, reset) {
     setError(''); setNotice('')
     try { await api.post(path, body); setNotice('Record added successfully.'); reset(); await refresh() } catch (reason) { setError(errorMessage(reason)) }
@@ -512,7 +552,17 @@ function AcademicManagement() {
     const [y, s] = await Promise.all([api.get('/academic/years'), api.get('/academic/semesters')])
     setYears(y.data); setSemesters(s.data)
   }
-  useEffect(() => { refresh().catch((reason) => setError(errorMessage(reason))) }, [])
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.get('/academic/years'), api.get('/academic/semesters')])
+      .then(([yearsResult, semestersResult]) => {
+        if (cancelled) return
+        setYears(yearsResult.data)
+        setSemesters(semestersResult.data)
+      })
+      .catch((reason) => { if (!cancelled) setError(errorMessage(reason)) })
+    return () => { cancelled = true }
+  }, [])
   async function submit(event, path, payload, reset) {
     event.preventDefault(); setError(''); setNotice('')
     try { await api.post(path, payload); setNotice('Academic calendar record created.'); reset(); await refresh() } catch (reason) { setError(errorMessage(reason)) }
